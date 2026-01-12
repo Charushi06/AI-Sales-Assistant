@@ -1,0 +1,7 @@
+streamlit
+numpy
+sounddevice
+soundfile
+faster-whisper
+langchain-ollama
+uuid
