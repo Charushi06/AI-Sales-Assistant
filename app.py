@@ -8,8 +8,6 @@ import os
 from faster_whisper import WhisperModel
 from langchain_ollama import ChatOllama
 
-# --- 1. CORE BACKEND SETUP ---
-# Initialize models once so Streamlit doesn't reload them every time
 @st.cache_resource
 def load_models():
     whisper_model = WhisperModel("tiny", device="cpu", compute_type="int8", cpu_threads=4)
@@ -52,28 +50,23 @@ def decide_live_action(intent_str):
     }
     return tips.get(intent_str, "ACTION: Actively listen and take notes.")
 
-# --- 4. STREAMLIT UI ---
 st.set_page_config(page_title="AI Sales Coach", layout="wide")
 
 st.title("Real-Time AI Sales Assistant")
 
-# Sidebar - CRM Data (Module 2)
 with st.sidebar:
     st.header("Customer CRM")
     st.info("**Name:** Valued Client\n\n**Tier:** Gold Member")
     st.divider()
-    # Toggle to control the loop
     run_assistant = st.toggle("Activate Live Assistant", key="run_toggle")
     
     if st.button("Clear History"):
         st.session_state.history = []
         st.rerun()
 
-# Session state initialization
 if 'history' not in st.session_state:
     st.session_state.history = []
 
-# Layout Columns
 col1, col2 = st.columns([2, 1])
 
 with col1:
@@ -86,9 +79,7 @@ with col2:
     st.subheader("Sentiment")
     sentiment_area = st.empty()
 
-# --- 5. THE LIVE LOOP ---
 if run_assistant:
-    # Open microphone stream
     stream = sd.InputStream(device=7, samplerate=SAMPLE_RATE, channels=1, callback=audio_callback)
     stream.start()
     
@@ -98,11 +89,9 @@ if run_assistant:
     
     try:
         while st.session_state.run_toggle:
-            # 1. Collect Audio
             while not AUDIO_QUEUE.empty():
                 buffer = np.vstack([buffer, AUDIO_QUEUE.get()])
 
-            # 2. Process when buffer is full
             if len(buffer) >= BUFFER_SECONDS * SAMPLE_RATE:
                 chunk = buffer[:BUFFER_SECONDS * SAMPLE_RATE]
                 buffer = buffer[BUFFER_SECONDS * SAMPLE_RATE:]
@@ -112,21 +101,17 @@ if run_assistant:
                 if transcript.strip():
                     st.session_state.history.append(transcript)
                     
-                    # Update Transcript UI
                     with transcript_container:
                         st.markdown(f"**Customer:** {transcript}")
                     
-                    # 3. Analyze with LLM
                     prompt = f"Identify the intent (greeting, complaint, inquiry, price_objection) and sentiment (positive, negative, neutral): {transcript}"
                     response = llm.invoke(prompt).content.lower()
                     
-                    # Logic to extract intent
                     detected_intent = "inquiry"
                     if "complaint" in response: detected_intent = "complaint"
                     elif "price" in response: detected_intent = "price_objection"
                     elif "greet" in response: detected_intent = "greeting"
                     
-                    # 4. Update UI Areas
                     tip_area.warning(decide_live_action(detected_intent))
                     
                     if "negative" in response:
@@ -136,7 +121,6 @@ if run_assistant:
                     else:
                         sentiment_area.write("NEUTRAL 😐")
             
-            # Brief pause to let Streamlit UI stay responsive
             time.sleep(0.1)
             
     except Exception as e:
@@ -147,7 +131,6 @@ if run_assistant:
 else:
     st.warning("System Offline. Toggle the switch in the sidebar to begin.")
     
-    # Module 4: Post-Call Summary (Triggers when toggle is turned OFF)
     if st.session_state.history:
         st.divider()
         st.subheader("Post-Call Analysis & Insights")
@@ -155,7 +138,6 @@ else:
         with st.spinner("Analyzing conversation for insights..."):
             full_text = " ".join(st.session_state.history)
         
-        # We combine summary and coaching into one structured request
             insight_prompt = f"""
             [INST] <<SYS>>
             You are a factual sales auditor. Review the transcript and provide a structured report. 
@@ -173,22 +155,18 @@ else:
             response = llm.invoke(insight_prompt)
             raw_output = response.content if hasattr(response, 'content') else str(response)
 
-        # Safety check: Remove the prompt instructions if the model repeats them
             clean_report = raw_output.split("[/INST]")[-1].strip()
 
-        # Displaying the results in a professional UI layout
             st.markdown("### Summary")
-            # Split by the first coaching point to separate summary from insights
             if "1." in clean_report:
                 parts = clean_report.split("1.", 1)
                 st.write(parts[0].replace("Summary:", "").strip())
             
-                st.markdown("### 💡 Auditor Insights")
+                st.markdown("### Auditor Insights")
                 st.write("1." + parts[1]) # Put the "1." back
             else:
                 st.write(clean_report)
 
-        # Save the finalized insight report to text
             with open("post_call_insights.txt", "w") as f:
                 f.write(f"TRANSCRIPT:\n{full_text}\n\nREPORT:\n{clean_report}")
         
