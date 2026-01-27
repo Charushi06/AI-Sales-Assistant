@@ -1,6 +1,7 @@
 import streamlit as st
 import numpy as np
 import sounddevice as sd
+# print(sd.query_devices())
 import queue
 import time
 import sys
@@ -33,7 +34,7 @@ def transcribe_chunk(audio_chunk):
         data = audio_chunk.flatten().astype('float32')
         max_vol = np.max(np.abs(data))
         if max_vol < 0.005: return ""
-        data = data / max_vol 
+        data = data / max_vol
         sf.write(temp_filename, data, 16000)
         segments, _ = whisper.transcribe(temp_filename, language="en")
         return " ".join(seg.text for seg in segments)
@@ -131,43 +132,37 @@ if run_assistant:
 else:
     st.warning("System Offline. Toggle the switch in the sidebar to begin.")
     
-    if st.session_state.history:
+    if 'history' in st.session_state and len(st.session_state.history) > 0:
         st.divider()
         st.subheader("Post-Call Analysis & Insights")
     
-        with st.spinner("Analyzing conversation for insights..."):
-            full_text = " ".join(st.session_state.history)
-        
-            insight_prompt = f"""
-            [INST] <<SYS>>
-            You are a factual sales auditor. Review the transcript and provide a structured report. 
-            Do not invent external products. If the transcript is short, provide brief feedback.
-            <</SYS>>
-
-            Transcript: {full_text}
-
-            Please provide:
-            1. A one-sentence summary of the call.
-            2. THREE small, actionable coaching insights (e.g., "Be more direct", "Add more empathy", "Clarify pricing earlier").
-            [/INST]
-            """
-
-            response = llm.invoke(insight_prompt)
-            raw_output = response.content if hasattr(response, 'content') else str(response)
-
-            clean_report = raw_output.split("[/INST]")[-1].strip()
-
-            st.markdown("### Summary")
-            if "1." in clean_report:
-                parts = clean_report.split("1.", 1)
-                st.write(parts[0].replace("Summary:", "").strip())
+        if 'final_report' not in st.session_state:
+            with st.spinner("Analyzing conversation for insights..."):
+                full_text = " ".join(st.session_state.history)
             
-                st.markdown("### Auditor Insights")
-                st.write("1." + parts[1]) # Put the "1." back
-            else:
-                st.write(clean_report)
+                insight_prompt = f"""
+                Analyze this transcript and provide:
+                1. A one-sentence summary.
+                2. Three actionable sales coaching points.
 
-            with open("post_call_insights.txt", "w") as f:
-                f.write(f"TRANSCRIPT:\n{full_text}\n\nREPORT:\n{clean_report}")
+                Transcript: {full_text}
+                """
+
+                response = llm.invoke(insight_prompt)
+                st.session_state.final_report = response.content if hasattr(response, 'content') else str(response)
+
+                with open("post_call_insights.txt", "w", encoding="utf-8") as f:
+                    f.write(f"TRANSCRIPT:\n{full_text}\n\nREPORT:\n{st.session_state.final_report}")
+
+        st.markdown("### AI Auditor Feedback")
+        st.info(st.session_state.final_report)
         
-            st.success("Analysis complete. Report saved.")
+        st.success("Analysis complete. Report saved to 'post_call_insights.txt'.")
+        
+       
+        st.download_button(
+            label="Download Report as TXT",
+            data=st.session_state.final_report,
+            file_name="sales_report.txt",
+            mime="text/plain"
+        )
