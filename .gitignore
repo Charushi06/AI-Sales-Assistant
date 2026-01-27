@@ -1,8 +1,9 @@
 # Python
 venv/
-nvenv/
 __pycache__/
 *.pyc
 
 temp_*.wav
 post_call_insights.txt
+
+.streamlit/secrets.toml

@@ -3,13 +3,21 @@ import numpy as np
 import soundfile as sf
 import io
 from faster_whisper import WhisperModel
-import openai
+from openai import OpenAI
 import json
+import os
 
-# --- Configure OpenAI ---
-openai.api_key = st.secrets["OPENAI_API_KEY"]
+try:
+    openai_key = st.secrets["OPENAI_API_KEY"]
+except (KeyError, AttributeError):
+    openai_key = os.getenv("OPENAI_API_KEY")
 
-# --- Load Whisper ---
+if not openai_key:
+    st.error("OpenAI API key not found! Add it to .streamlit/secrets.toml or set the environment variable.")
+    st.stop()
+
+client = OpenAI(api_key=openai_key)
+
 @st.cache_resource
 def load_whisper():
     return WhisperModel("tiny", device="cpu", compute_type="int8", cpu_threads=4)
@@ -19,7 +27,6 @@ whisper = load_whisper()
 st.set_page_config(page_title="AI Sales Coach", layout="wide")
 st.title("AI Sales Assistant")
 
-# --- Sidebar ---
 with st.sidebar:
     st.header("Customer CRM")
     st.info("**Name:** Valued Client\n\n**Tier:** Gold Member")
@@ -30,8 +37,7 @@ with st.sidebar:
 if 'history' not in st.session_state:
     st.session_state.history = []
 
-# --- Layout ---
-col1, col2 = st.columns([2,1])
+col1, col2 = st.columns([2, 1])
 
 with col1:
     st.subheader("Transcript")
@@ -43,21 +49,24 @@ with col2:
     st.subheader("Sentiment")
     sentiment_area = st.empty()
 
-# --- AI helper ---
 def ask_ai(prompt):
-    response = openai.ChatCompletion.create(
-        model="gpt-3.5-turbo",
-        messages=[{"role": "user", "content": prompt}]
-    )
-    return response.choices[0].message.content.lower()
+    try:
+        response = client.chat.completions.create(
+            model="gpt-3.5-turbo",
+            messages=[{"role": "user", "content": prompt}]
+        )
+        return response.choices[0].message.content.lower()
+    except Exception as e:
+        if "insufficient_quota" in str(e):
+            return "[Quota exceeded] AI features are temporarily unavailable."
+        return f"[ERROR] Could not fetch AI response: {e}"
 
-# --- Audio input ---
 audio_bytes = st.audio_input("Record Customer Audio")
 
 if audio_bytes:
     data, samplerate = sf.read(io.BytesIO(audio_bytes.read()))
     data = data.astype("float32")
-    
+
     segments, _ = whisper.transcribe(data, language="en")
     transcript = " ".join(seg.text for seg in segments)
 
@@ -90,7 +99,6 @@ if audio_bytes:
         else:
             sentiment_area.write("NEUTRAL 😐")
 
-# --- Post-call insights ---
 if st.session_state.history:
     st.divider()
     st.subheader("Post-Call Insights")
