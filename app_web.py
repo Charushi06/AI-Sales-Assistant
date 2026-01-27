@@ -3,20 +3,23 @@ import numpy as np
 import soundfile as sf
 import io
 from faster_whisper import WhisperModel
+import openai
+import json
 
-from langchain_ollama import ChatOllama
+# --- Configure OpenAI ---
+openai.api_key = st.secrets["OPENAI_API_KEY"]
 
+# --- Load Whisper ---
 @st.cache_resource
-def load_models():
-    whisper_model = WhisperModel("tiny", device="cpu", compute_type="int8", cpu_threads=4)
-    llm_model = ChatOllama(model="mistral", temperature=0, num_predict=200)
-    return whisper_model, llm_model
+def load_whisper():
+    return WhisperModel("tiny", device="cpu", compute_type="int8", cpu_threads=4)
 
-whisper, llm = load_models()
+whisper = load_whisper()
 
 st.set_page_config(page_title="AI Sales Coach", layout="wide")
 st.title("AI Sales Assistant")
 
+# --- Sidebar ---
 with st.sidebar:
     st.header("Customer CRM")
     st.info("**Name:** Valued Client\n\n**Tier:** Gold Member")
@@ -27,6 +30,7 @@ with st.sidebar:
 if 'history' not in st.session_state:
     st.session_state.history = []
 
+# --- Layout ---
 col1, col2 = st.columns([2,1])
 
 with col1:
@@ -39,6 +43,15 @@ with col2:
     st.subheader("Sentiment")
     sentiment_area = st.empty()
 
+# --- AI helper ---
+def ask_ai(prompt):
+    response = openai.ChatCompletion.create(
+        model="gpt-3.5-turbo",
+        messages=[{"role": "user", "content": prompt}]
+    )
+    return response.choices[0].message.content.lower()
+
+# --- Audio input ---
 audio_bytes = st.audio_input("Record Customer Audio")
 
 if audio_bytes:
@@ -54,7 +67,7 @@ if audio_bytes:
             st.markdown(f"**Customer:** {transcript}")
 
         prompt = f"Identify the intent (greeting, complaint, inquiry, price_objection) and sentiment (positive, negative, neutral): {transcript}"
-        response = llm.invoke(prompt).content.lower()
+        response = ask_ai(prompt)
 
         detected_intent = "inquiry"
         if "complaint" in response: detected_intent = "complaint"
@@ -76,6 +89,8 @@ if audio_bytes:
             sentiment_area.success("POSITIVE 😊")
         else:
             sentiment_area.write("NEUTRAL 😐")
+
+# --- Post-call insights ---
 if st.session_state.history:
     st.divider()
     st.subheader("Post-Call Insights")
@@ -101,22 +116,18 @@ Transcript:
 {full_text}
 """
 
-
-    response = llm.invoke(insight_prompt)
-    clean_report = response.content if hasattr(response, 'content') else str(response)
-
-    import json
+    response = ask_ai(insight_prompt)
+    clean_report = response if isinstance(response, str) else str(response)
 
     try:
         data = json.loads(clean_report)
 
         if not data.get("insights"):
             data["insights"] = [
-            "Follow up to provide additional support or information",
-            "Ask clarifying questions to ensure accurate recommendations",
-            "Listen actively to understand the customer's needs"
+                "Follow up to provide additional support or information",
+                "Ask clarifying questions to ensure accurate recommendations",
+                "Listen actively to understand the customer's needs"
             ]
-
 
         st.markdown("### Summary")
         st.write(data.get("summary", "No summary returned."))
